@@ -14,8 +14,9 @@ import * as icons from '../notebookIcons.js';
 import { OutlineEntry } from '../viewModel/OutlineEntry.js';
 import { CellKind } from '../../common/notebookCommon.js';
 import { OutlineTarget } from '../../../../services/outline/browser/outline.js';
-import { CELL_TITLE_CELL_GROUP_ID, CellToolbarOrder } from './coreActions.js';
+import { CELL_TITLE_CELL_GROUP_ID, CellToolbarOrder, getContextFromActiveEditor } from './coreActions.js';
 import { executeSectionCondition } from './executeActions.js';
+import { IEditorService } from '../../../../services/editor/common/editorService.js';
 
 export type NotebookOutlineEntryArgs = {
 	notebookEditor: INotebookEditor;
@@ -99,36 +100,46 @@ export class NotebookRunCellsInSection extends Action2 {
 		});
 	}
 
-	override async run(_accessor: ServicesAccessor, context: any): Promise<void> {
+	override async run(accessor: ServicesAccessor, context: any): Promise<void> {
 		let cell: ICellViewModel;
+		let notebookEditor: INotebookEditor;
 		if (checkOutlineEntryContext(context)) {
 			cell = context.outlineEntry.cell;
+			notebookEditor = context.notebookEditor;
 		} else if (checkNotebookCellContext(context)) {
 			cell = context.cell;
+			notebookEditor = context.notebookEditor;
 		} else {
-			return;
+			// Invoked without a menu context (e.g. via a keybinding or the command palette):
+			// fall back to the active cell of the focused notebook editor.
+			const editorContext = getContextFromActiveEditor(accessor.get(IEditorService));
+			if (!editorContext || !editorContext.cell) {
+				return;
+			}
+			cell = editorContext.cell;
+			notebookEditor = editorContext.notebookEditor;
 		}
 
 		if (cell.getEditState() === CellEditState.Editing) {
-			const foldingController = context.notebookEditor.getContribution<FoldingController>(FoldingController.id);
+			const foldingController = notebookEditor.getContribution<FoldingController>(FoldingController.id);
 			foldingController.recompute();
 		}
 
-		const cellIdx = context.notebookEditor.getViewModel()?.getCellIndex(cell);
+		const cellIdx = notebookEditor.getViewModel()?.getCellIndex(cell);
 		if (cellIdx === undefined) {
 			return;
 		}
-		const sectionIdx = context.notebookEditor.getViewModel()?.getFoldingStartIndex(cellIdx);
+		const sectionIdx = notebookEditor.getViewModel()?.getFoldingStartIndex(cellIdx);
 		if (sectionIdx === undefined) {
 			return;
 		}
-		const length = context.notebookEditor.getViewModel()?.getFoldedLength(sectionIdx);
+		const length = notebookEditor.getViewModel()?.getFoldedLength(sectionIdx);
 		if (length === undefined) {
 			return;
 		}
 
-		const cells = context.notebookEditor.getCellsInRange({ start: sectionIdx, end: sectionIdx + length + 1 });
-		context.notebookEditor.executeNotebookCells(cells);
+		const cells = notebookEditor.getCellsInRange({ start: sectionIdx, end: sectionIdx + length + 1 });
+		notebookEditor.executeNotebookCells(cells);
 	}
 }
 
